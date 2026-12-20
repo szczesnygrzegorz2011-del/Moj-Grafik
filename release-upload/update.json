@@ -1,0 +1,16 @@
+{
+  "versionCode": 55,
+  "versionName": "2.15.0",
+  "url": "https://github.com/szczesnygrzegorz2011-del/Moj-Grafik/releases/tag/v2.15.0",
+  "apkUrl": "https://github.com/szczesnygrzegorz2011-del/Moj-Grafik/releases/download/v2.15.0/Moj_Grafik_v2.15.0.apk",
+  "sha256": "f4e6833edb4a12b9f706ecfdff23a3eb2fa6ee76e7848599d7fddbcbfd9cdabd",
+  "sizeBytes": 1384314,
+  "changes": [
+    "Własne oznaczenia dni, możliwość braku symbolu i konfigurowalny harmonogram sprawdzania aktualizacji.",
+    "Powtarzalne i wielodniowe wydarzenia, własne kategorie, kolory, symbole oraz przypomnienia.",
+    "Edycja i przedłużanie serii wydarzeń z podglądem, kontrolą kolizji i cofnięciem.",
+    "Wybór daty i godziny zgodny z motywem (tarcza lub przewijanie).",
+    "Udoskonalone gesty i szybkie dodawanie wpisów w widoku godzinowym.",
+    "Wyszukiwanie świąt i urodzin, animacja dzwonka powiadomień."
+  ]
+}

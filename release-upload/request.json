@@ -1,4 +1,5 @@
 {
-  "mode": "check",
-  "checkId": "initial-setup"
+  "mode": "publish",
+  "approved": true,
+  "version": "2.15.0"
 }
