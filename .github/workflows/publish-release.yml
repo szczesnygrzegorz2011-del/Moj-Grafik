@@ -1,0 +1,104 @@
+name: Publish approved Mój Grafik beta
+on:
+  push:
+    branches: [release-upload]
+    paths: ['release-upload/request.json']
+permissions:
+  contents: write
+concurrency:
+  group: moj-grafik-beta-publishing
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate request and previous release
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re, hashlib, pathlib, sys
+          root = pathlib.Path('release-upload')
+          req = json.loads((root/'request.json').read_text())
+          if req == {'mode': 'check', 'checkId': 'initial-setup'}:
+              pathlib.Path(os.environ['GITHUB_OUTPUT']).open('a').write('mode=check\n')
+              sys.exit()
+          if req.get('mode') != 'publish' or req.get('approved') is not True:
+              raise SystemExit('Missing explicit release approval')
+          if set(req) != {'mode','approved','version'}:
+              raise SystemExit('Unexpected request fields')
+          version = req['version']
+          if not isinstance(version,str) or not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
+              raise SystemExit('Only normal public versions are allowed')
+          name = 'Moj_Grafik_v'+version+'.apk'
+          meta = json.loads((root/'update.json').read_text())
+          data = (root/name).read_bytes()
+          repo = os.environ['GH_REPO']
+          link = 'https://github.com/'+repo+'/releases/tag/v'+version
+          download = 'https://github.com/'+repo+'/releases/download/v'+version+'/'+name
+          assert meta['versionName'] == version
+          assert type(meta['versionCode']) is int and meta['versionCode'] > 0
+          assert meta['sizeBytes'] == len(data) and meta['sha256'] == hashlib.sha256(data).hexdigest()
+          assert meta['url'] == link and meta['apkUrl'] == download
+          assert isinstance(meta['changes'],list) and meta['changes'] and all(isinstance(s,str) for s in meta['changes'])
+          (root/'notes.md').write_text('\n'.join('- '+s for s in meta['changes'])+'\n',encoding='utf-8')
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              f.write('mode=publish\nversion='+version+'\nname='+name+'\n')
+          PY
+      - name: Check GitHub access (no publication)
+        if: steps.verify.outputs.mode == 'check'
+        run: |
+          gh api "repos/$GH_REPO" --jq '.full_name'
+          gh api "repos/$GH_REPO/releases/latest" --jq '.tag_name'
+          echo 'Configuration check completed. No release was created.'
+      - name: Verify APK, signing certificate and version
+        if: steps.verify.outputs.mode == 'publish'
+        env:
+          APK_NAME: ${{ steps.verify.outputs.name }}
+          VERSION: ${{ steps.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd release-upload
+          apk="$APK_NAME"
+          signer="$(find "${ANDROID_HOME:?}/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          test -x "$signer"
+          "$signer" verify --verbose --print-certs "$apk" | tee signer.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 76bd104301ff1b0075e01645657dcc504e85b80f9eb559c31f7582cadfb4ddef' signer.txt
+          "${signer%/*}/aapt" dump badging "$apk" > badging.txt
+          python3 - <<'PY'
+          import json, re
+          meta = json.load(open('update.json'))
+          line = open('badging.txt').readline()
+          m = re.search(r"package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'",line)
+          assert m and m.groups() == ('pl.grafik.osobisty',str(meta['versionCode']),meta['versionName']),line
+          PY
+          mkdir -p previous
+          gh release download --pattern update.json --dir previous
+          python3 - <<'PY'
+          import json
+          assert json.load(open('update.json'))['versionCode'] > json.load(open('previous/update.json'))['versionCode'], 'Version code must increase'
+          PY
+      - name: Publish only after both files are uploaded to a draft
+        if: steps.verify.outputs.mode == 'publish'
+        env:
+          APK_NAME: ${{ steps.verify.outputs.name }}
+          VERSION: ${{ steps.verify.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite it."
+            exit 1
+          fi
+          gh release create "$tag" "release-upload/$APK_NAME" release-upload/update.json --draft --target main --title "Mój Grafik $VERSION BETA" --notes-file release-upload/notes.md
+          gh release view "$tag" --json isDraft,assets --jq '.isDraft and (.assets | length == 2)' | grep -Fx true
+          gh release edit "$tag" --draft=false --latest
+          gh release view "$tag" --json url,isDraft,tagName
